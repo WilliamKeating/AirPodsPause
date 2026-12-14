@@ -1,4 +1,4 @@
-<img src="Resources/Icon.png" width="88" alt="">
+<img src="Resources/Logo.svg" width="88" height="88" alt="Single AirPod beside pause bars">
 
 # AirPods Pause
 
