@@ -54,12 +54,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     guard !menuOpen, let b = status.button else { return }
     monitor.expireIfNeeded()
     populate()
-    if let window = b.window, window.occlusionState.contains(.visible), window.screen != nil {
-      menu.popUp(
-        positioning: nil, at: NSPoint(x: 0, y: b.isFlipped ? b.bounds.maxY + 4 : -4), in: b)
-    } else {
-      menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-    }
+    // AppKit anchors the menu to the status item, including when opened from
+    // Raycast. Detach after tracking so Option-click still reaches clicked().
+    status.menu = menu
+    defer { status.menu = nil }
+    b.performClick(nil)
   }
 
   @discardableResult private func add(
