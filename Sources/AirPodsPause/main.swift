@@ -23,6 +23,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     button.setAccessibilityLabel("AirPods Pause")
     menu.delegate = self
     menu.autoenablesItems = false
+    monitor.recovery.watch(monitor, afterPause: false)
     monitor.onChange = { [weak self] in self?.refresh() }
     refresh()
     let event = NSAppleEventManager.shared().currentAppleEvent
@@ -42,7 +43,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
   func applicationWillTerminate(_ note: Notification) { monitor.stop() }
 
   @objc private func clicked() {
-    if NSApp.currentEvent?.modifierFlags.contains(.option) == true {
+    if monitor.reconnect == nil && NSApp.currentEvent?.modifierFlags.contains(.option) == true {
       if monitor.pause.active() { resume() } else { begin(.until(Date().addingTimeInterval(1800))) }
     } else {
       show()
@@ -51,7 +52,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   private func show() {
     guard !menuOpen, let b = status.button else { return }
-    if !monitor.pause.active() { monitor.stop() }
+    monitor.expireIfNeeded()
     populate()
     if let window = b.window, window.occlusionState.contains(.visible), window.screen != nil {
       menu.popUp(
@@ -86,6 +87,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   private func populate() {
     menu.removeAllItems()
+    if let operation = monitor.reconnect {
+      menu.addItem(.sectionHeader(title: operation.target.name))
+      add("Connecting to this Mac…", "antenna.radiowaves.left.and.right")
+      menu.addItem(.separator())
+      add("Quit AirPods Pause", nil, #selector(quit), key: "q")
+      return
+    }
     let devices = Bluetooth.paired()
     let target = monitor.pause.target ?? selected(devices)
     menu.addItem(.sectionHeader(title: target?.name ?? "AirPods Pause"))
@@ -93,9 +101,20 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
       add(
         monitor.warning ?? stateText,
         monitor.warning == nil ? "pause.circle" : "exclamationmark.triangle")
-      add("Resume now", "play.fill", #selector(resume), key: "r")
-    } else if target != nil {
-      add(stateText, "arrow.left.arrow.right")
+      add("Resume switching", "play.fill", #selector(resume), key: "r")
+      add("Connect to Mac now", "headphones", #selector(connectToMac))
+      if case .until = monitor.pause.mode {
+        let item = add("Reconnect when timer ends", nil, #selector(toggleReconnect))
+        item.state = monitor.pause.reconnectAtEnd ? .on : .off
+        item.toolTip = "For this timer only. May move audio from another device."
+      }
+    } else if let target {
+      if Bluetooth.connected(target.id) {
+        add("Connected to this Mac", "checkmark.circle")
+      } else {
+        if let warning = monitor.warning { add(warning, "exclamationmark.triangle") }
+        add("Connect to Mac", "headphones", #selector(connectToMac), key: "r")
+      }
     } else {
       add(
         devices.isEmpty ? "No paired headphones found" : "Choose headphones to start", "headphones")
@@ -140,12 +159,18 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("Bluetooth permissions…", "hand.raised", #selector(openPrivacy))
       }
     }
+    if #available(macOS 14.2, *) {
+      let automatic = add("Recover on next playback", nil, #selector(toggleRecovery))
+      automatic.state = monitor.recovery.enabled ? .on : .off
+      automatic.toolTip =
+        "After a pause, check for a blocked connection when the frontmost app plays audio."
+    }
     let login = add("Open at login", nil, #selector(loginToggle))
     let state = SMAppService.mainApp.status
     login.state = state == .enabled ? .on : .off
     if state == .requiresApproval { login.title = "Allow in Login Items…" }
     add(
-      monitor.pause.mode != nil ? "Resume and quit" : "Quit AirPods Pause", nil, #selector(quit),
+      monitor.pause.mode != nil ? "End pause and quit" : "Quit AirPods Pause", nil, #selector(quit),
       key: "q")
   }
 
@@ -154,6 +179,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   @objc private func choose(_ item: NSMenuItem) {
     guard monitor.pause.mode == nil, let id = item.representedObject as? String else { return }
+    monitor.recovery.forget()
+    monitor.stop()
     UserDefaults.standard.set(id, forKey: preference)
     DispatchQueue.main.async { self.show() }
   }
@@ -165,6 +192,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
   @objc private func openPrivacy() {
     NSWorkspace.shared.open(
       URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth")!)
+  }
+
+  @objc private func toggleRecovery() {
+    monitor.recovery.enabled.toggle()
+    if monitor.recovery.enabled { monitor.recovery.watch(monitor, afterPause: true) }
+    refresh()
   }
 
   @objc private func loginToggle() {
@@ -184,6 +217,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
   @objc private func manual() { begin(.manual) }
   @objc private func resume() { monitor.stop() }
+  @objc private func toggleReconnect() { monitor.toggleTimerReconnect() }
+
+  @objc private func connectToMac() {
+    guard let target = monitor.pause.target ?? selected(Bluetooth.paired()) else {
+      DispatchQueue.main.async { self.show() }
+      return
+    }
+    monitor.connect(target)
+  }
 
   private func begin(_ mode: PauseMode) {
     guard let target = monitor.pause.target ?? selected(Bluetooth.paired()) else {
@@ -199,25 +241,30 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     switch monitor.pause.mode {
     case .manual: return "Paused until you resume"
     case .until(let end): return "Paused until " + time(end)
-    case nil: return "Automatic switching allowed"
+    case nil: return monitor.recovery.armed ? "Waiting for Mac playback" : "AirPods Pause is off"
     }
   }
 
   private func refresh() {
     guard let b = status.button else { return }
     let paused = monitor.pause.mode != nil
-    let icon =
-      monitor.warning != nil
-      ? "exclamationmark.triangle" : (paused ? "pause.circle.fill" : "airpodspro")
-    b.image = NSImage(systemSymbolName: icon, accessibilityDescription: "AirPods Pause")?
-      .withSymbolConfiguration(.init(pointSize: 15, weight: .medium))
-    if case .until(let end) = monitor.pause.mode {
+    b.image = paused ? StatusIcon.paused : StatusIcon.idle
+    if monitor.reconnect != nil {
+      b.title = " …"
+      b.toolTip = "Connecting to this Mac…"
+      if menuOpen { menu.cancelTracking() }
+      return
+    }
+    if monitor.warning != nil {
+      b.title = " !"
+    } else if case .until(let end) = monitor.pause.mode {
       let minutes = max(1, Int(ceil(end.timeIntervalSinceNow / 60)))
       b.title = " \(minutes)m"
     } else {
       b.title = ""
     }
-    let shortcut = paused ? "Option-click to resume" : "Option-click to pause for 30 minutes"
+    let shortcut =
+      paused ? "Option-click to resume switching" : "Option-click to pause for 30 minutes"
     b.toolTip = (monitor.warning ?? stateText) + " · " + shortcut
     if menuOpen && !paused { menu.cancelTracking() }
   }

@@ -43,10 +43,26 @@ public struct Pause {
   public private(set) var target: Headphones?
   public private(set) var mode: PauseMode?
   private var lastAttempt: TimeInterval?
+  public private(set) var didDisconnect = false
+  public var reconnectAtEnd = false
+
+  public mutating func recordDisconnect(for id: DeviceID) {
+    if target?.id == id { didDisconnect = true }
+  }
+
+  /// Opt-in is scoped to one timer. Never grab audio long after a sleeping Mac wakes.
+  public func restoreTarget(at now: Date = Date()) -> Headphones? {
+    guard case .until(let end) = mode, reconnectAtEnd, didDisconnect,
+      now >= end, now.timeIntervalSince(end) < 30
+    else { return nil }
+    return target
+  }
 
   public init() {}
 
   public mutating func start(_ mode: PauseMode, for device: Headphones) {
+    didDisconnect = target?.id == device.id && didDisconnect
+    reconnectAtEnd = false
     self.mode = mode
     target = device
     lastAttempt = nil
