@@ -1,13 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128" role="img" aria-labelledby="title">
   <title id="title">AirPods Pause</title>
-  <defs>
-    <linearGradient id="blue" x1="0.74" y1="0" x2="0.26" y2="1">
-      <stop stop-color="#20adf9"/>
-      <stop offset="0.55" stop-color="#166ac8"/>
-      <stop offset="1" stop-color="#102f87"/>
-    </linearGradient>
-  </defs>
-  <path fill="url(#blue)" d="M43 3h42c28 0 40 12 40 40v42c0 28-12 40-40 40H43C15 125 3 113 3 85V43C3 15 15 3 43 3Z"/>
+  <path fill="#09090b" stroke="#808080" stroke-opacity=".35" stroke-width="1.2" d="M43 3h42c28 0 40 12 40 40v42c0 28-12 40-40 40H43C15 125 3 113 3 85V43C3 15 15 3 43 3Z"/>
   <g fill="#fff">
     <path d="M26 42C29 32 39 25 50 25c12 0 20 9 20 20 0 10-6 18-17 24l-4 2c0-14-11-27-23-29Z"/>
     <path d="M44 77c6-1 12-4 17-8v26a8.5 8.5 0 0 1-17 0Z"/>
@@ -15,6 +8,6 @@
     <rect x="79" y="41" width="11" height="46" rx="4"/>
     <rect x="98" y="41" width="11" height="46" rx="4"/>
   </g>
-  <ellipse cx="56" cy="37" rx="6.6" ry="3.4" fill="#1469c4" transform="rotate(30 56 37)"/>
-  <ellipse cx="27.5" cy="63.5" rx="3.8" ry="7" fill="#1457ad" transform="rotate(-36 27.5 63.5)"/>
+  <ellipse cx="56" cy="37" rx="6.6" ry="3.4" fill="#09090b" transform="rotate(30 56 37)"/>
+  <ellipse cx="27.5" cy="63.5" rx="3.8" ry="7" fill="#09090b" transform="rotate(-36 27.5 63.5)"/>
 </svg>
